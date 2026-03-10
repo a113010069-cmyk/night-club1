@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="zh-TW" class="scroll-smooth bg-[#030305] text-[#F3F4F6]">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AETHER | Immersive Bistro & Lounge</title>
+    
+    <!-- 引入字體 -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,400&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet">
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        dark: '#030305',
+                        gold: '#D4AF37',
+                        'gold-dim': '#8A7323',
+                        wine: '#4B0011',
+                        light: '#F3F4F6'
+                    },
+                    fontFamily: {
+                        sans:['Montserrat', 'sans-serif'],
+                        serif: ['Cormorant Garamond', 'serif'],
+                    },
+                    borderRadius: {
+                        '4xl': '2rem',
+                        '5xl': '3rem',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- JS Libraries (Three.js, GSAP, Lenis, Iconify) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/ScrollTrigger.min.js"></script>
+    <script src="https://unpkg.com/@studio-freight/lenis@1.0.33/dist/lenis.min.js"></script>
+    <script src="https://code.iconify.design/iconify-icon/1.0.7/iconify-icon.min.js"></script>
+
+    <style>
+        /* 全域設定與滾動條隱藏 */
+        body, html { margin: 0; padding: 0; overflow-x: hidden; cursor: none; background-color: #030305; }
+        ::selection { background-color: #D4AF37; color: #030305; }
+        ::-webkit-scrollbar { display: none; }
+
+        /* 全域高品質噪點 (Global Noise) */
+        .noise-overlay {
+            position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 9998; opacity: 0.06;
+            background: url('data:image/svg+xml;utf8,%3Csvg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg"%3E%3Cfilter id="noiseFilter"%3E%3CfeTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="3" stitchTiles="stitch"/%3E%3C/filter%3E%3Crect width="100%25" height="100%25" filter="url(%23noiseFilter)"/%3E%3C/svg%3E');
+        }
+
+        /* 互動式滑鼠游標 */
+        .cursor {
+            position: fixed; top: 0; left: 0; width: 10px; height: 10px; background: #D4AF37; border-radius: 50%;
+            pointer-events: none; z-index: 10000; transform: translate(-50%, -50%);
+            mix-blend-mode: exclusion; transition: width 0.3s ease, height 0.3s ease, background 0.3s ease;
+        }
+        .cursor.hovered { width: 60px; height: 60px; background: #FFF; }
+
+        /* 垂直容器參考線 */
+        .grid-lines {
+            position: fixed; top: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 1536px; height: 100vh;
+            display: flex; justify-content: space-between; pointer-events: none; z-index: 0; opacity: 0.1;
+        }
+        .grid-lines div { width: 1px; height: 100%; background: #FFF; }
+
+        /* WebGL 畫布容器 */
+        #webgl-container { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: -1; pointer-events: none; }
+
+        /* 4 欄位切片進場 (4-column clip) */
+        .clip-wrap { position: absolute; inset: 0; display: flex; overflow: hidden; }
+        .clip-col { flex: 1; height: 100%; position: relative; overflow: hidden; clip-path: polygon(0 0, 100% 0, 100% 0, 0 0); }
+        .clip-bg { position: absolute; top: 0; width: 400%; height: 100%; background-size: cover; background-position: center; filter: brightness(0.6) contrast(1.1); }
+        .col-1 .clip-bg { left: 0; }
+        .col-2 .clip-bg { left: -100%; }
+        .col-3 .clip-bg { left: -200%; }
+        .col-4 .clip-bg { left: -300%; }
+
+        /* 剪裁文字遮罩 */
+        .text-mask { overflow: hidden; display: inline-block; line-height: 1.1; }
+        .text-mask span { display: inline-block; transform: translateY(110%); }
+
+        /* 玻璃質感卡片 */
+        .glass-card {
+            background: rgba(20, 20, 25, 0.4); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(212, 175, 55, 0.1); border-radius: 2rem;
+        }
+    </style>
+</head>
+<body class="antialiased font-sans">
+
+    <!-- WebGL 背景 (Liquid Wave) -->
+    <div id="webgl-container"></div>
+
+    <!-- 全域雜訊與游標 -->
+    <div class="noise-overlay"></div>
+    <div class="cursor" id="cursor"></div>
+
+    <!-- 垂直參考線 -->
+    <div class="grid-lines">
+        <div></div><div></div><div></div><div></div><div></div>
+    </div>
+
+    <!-- 導覽列 -->
+    <header class="fixed top-0 left-0 w-full z-50 px-6 py-6 md:px-12 mix-blend-difference">
+        <nav class="max-w-7xl mx-auto flex justify-between items-center">
+            <div class="text-3xl font-serif tracking-widest uppercase hover-target cursor-pointer text-gold">Aether</div>
+            <div class="hidden md:flex space-x-12 text-xs tracking-[0.3em] uppercase font-light text-light/80">
+                <a href="#concept" class="hover:text-gold transition-colors hover-target">Concept</a>
+                <a href="#menu" class="hover:text-gold transition-colors hover-target">Menu</a>
+                <a href="#experience" class="hover:text-gold transition-colors hover-target">Experience</a>
+            </div>
+            <button class="magnetic group relative px-8 py-3 rounded-full border border-gold/40 overflow-hidden hover-target">
+                <span class="relative z-10 text-xs tracking-[0.2em] uppercase transition-colors group-hover:text-dark font-medium">Reserve</span>
+                <div class="absolute inset-0 bg-gold transform translate-y-full rounded-full transition-transform duration-500 ease-[cubic-bezier(0.19,1,0.22,1)] group-hover:translate-y-0"></div>
+            </button>
+        </nav>
+    </header>
+
+    <!-- 主視覺 Hero Section (4-Column Clip) -->
+    <section class="relative h-screen w-full flex items-center justify-center overflow-hidden z-10">
+        <!-- 4 欄切片背景 -->
+        <div class="clip-wrap z-0">
+            <div class="clip-col col-1"><div class="clip-bg" style="background-image: url('https://images.unsplash.com/photo-1514933651103-005eec06c04b?auto=format&fit=crop&w=2000&q=80');"></div></div>
+            <div class="clip-col col-2"><div class="clip-bg" style="background-image: url('https://images.unsplash.com/photo-1514933651103-005eec06c04b?auto=format&fit=crop&w=2000&q=80');"></div></div>
+            <div class="clip-col col-3"><div class="clip-bg" style="background-image: url('https://images.unsplash.com/photo-1514933651103-005eec06c04b?auto=format&fit=crop&w=2000&q=80');"></div></div>
+            <div class="clip-col col-4"><div class="clip-bg" style="background-image: url('https://images.unsplash.com/photo-1514933651103-005eec06c04b?auto=format&fit=crop&w=2000&q=80');"></div></div>
+        </div>
+        <!-- 漸層暗化遮罩 -->
+        <div class="absolute inset-0 bg-gradient-to-t from-dark via-dark/40 to-transparent z-0"></div>
+
+        <div class="relative z-10 text-center flex flex-col items-center max-w-5xl px-6 mt-20">
+            <p class="text-gold font-sans text-xs md:text-sm tracking-[0.5em] uppercase mb-8 text-mask">
+                <span class="hero-text">Culinary Alchemy Meets Midnight Elegance</span>
+            </p>
+            <h1 class="font-serif text-[15vw] md:text-[10vw] leading-[0.85] font-light text-mask">
+                <span class="hero-text">AETHER</span><br>
+                <span class="hero-text italic text-white/90 text-[12vw] md:text-[8vw]">Bistro & Lounge</span>
+            </h1>
+            <div class="mt-16 text-mask hover-target cursor-pointer group">
+                <span class="hero-text flex flex-col items-center text-xs tracking-[0.2em] text-white/50 group-hover:text-gold transition-colors">
+                    Scroll to Immerse
+                    <iconify-icon icon="lucide:arrow-down" class="text-xl mt-4 group-hover:translate-y-2 transition-transform duration-300"></iconify-icon>
+                </span>
+            </div>
+        </div>
+    </section>
+
+    <!-- Concept (Liquid Wipe 視覺過場模擬) -->
+    <section id="concept" class="py-32 relative z-10 px-6 md:px-12 bg-dark">
+        <div class="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-16 md:gap-24 items-center">
+            <div class="order-2 md:order-1 flex flex-col items-start text-mask-wrap">
+                <span class="text-gold text-lg font-serif italic mb-4 gs-fade">01 / The Concept</span>
+                <h2 class="text-4xl md:text-6xl font-serif leading-tight mb-8 gs-fade">Taste the Void.<br>Awaken the Senses.</h2>
+                <p class="text-white/60 font-light leading-relaxed mb-10 text-sm md:text-base gs-fade">
+                    在 AETHER，我們打破了餐飲的邊界。這裡不只是一間餐酒館，而是一場感官的煉金術。融合頂級法式料理的細膩與前衛調酒技術，在漆黑與金光的交織下，為您呈現無與倫比的深夜沉浸式體驗。
+                </p>
+                <button class="magnetic border-b border-gold pb-1 text-sm tracking-widest uppercase hover:text-gold transition-colors gs-fade hover-target">Discover the Story</button>
+            </div>
+            
+            <div class="order-1 md:order-2 relative w-full h-[60vh] md:h-[80vh] rounded-4xl overflow-hidden gs-liquid-wipe hover-target">
+                <!-- 使用高對比圖片結合 CSS 過渡達到 Liquid 質感 -->
+                <img src="https://images.unsplash.com/photo-1559339352-11d035aa65de?auto=format&fit=crop&w=1200&q=80" alt="Fine Dining" class="w-full h-full object-cover transform scale-110 parallax-img">
+                <div class="absolute inset-0 bg-wine/20 mix-blend-overlay"></div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Core Offerings (Cards with High-End Corner Radius) -->
+    <section id="menu" class="py-32 relative z-10 px-6 md:px-12">
+        <div class="max-w-7xl mx-auto">
+            <div class="text-center mb-24 text-mask-wrap">
+                <span class="text-gold text-lg font-serif italic mb-4 inline-block gs-fade">02 / The Offerings</span>
+                <h2 class="text-5xl md:text-7xl font-serif gs-fade">Culinary Alchemy</h2>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+                <!-- Card 1 -->
+                <div class="glass-card p-8 md:p-10 flex flex-col group hover-target transition-all duration-700 hover:bg-white/5 gs-stagger">
+                    <div class="w-full h-64 rounded-3xl overflow-hidden mb-8 relative">
+                        <img src="https://images.unsplash.com/photo-1544145945-f90425340c7e?auto=format&fit=crop&w=800&q=80" alt="Mixology" class="w-full h-full object-cover transition-transform duration-1000 group-hover:scale-110">
+                    </div>
+                    <div class="flex items-center space-x-4 mb-4">
+                        <iconify-icon icon="lucide:glass-water" class="text-gold text-2xl"></iconify-icon>
+                        <h3 class="text-2xl font-serif">Liquid Art</h3>
+                    </div>
+                    <p class="text-white/50 text-sm font-light leading-relaxed">首席調酒師將分子技術融入經典酒譜，將煙霧、澄清液態與獨特香草結合，打造視覺與味蕾的雙重震憾。</p>
+                </div>
+
+                <!-- Card 2 -->
+                <div class="glass-card p-8 md:p-10 flex flex-col group hover-target transition-all duration-700 hover:bg-white/5 gs-stagger md:translate-y-12">
+                    <div class="w-full h-64 rounded-3xl overflow-hidden mb-8 relative">
+                        <img src="https://images.unsplash.com/photo-1600891964092-4316c288032e?auto=format&fit=crop&w=800&q=80" alt="Gastronomy" class="w-full h-full object-cover transition-transform duration-1000 group-hover:scale-110">
+                    </div>
+                    <div class="flex items-center space-x-4 mb-4">
+                        <iconify-icon icon="lucide:utensils-crossed" class="text-gold text-2xl"></iconify-icon>
+                        <h3 class="text-2xl font-serif">Gastronomy</h3>
+                    </div>
+                    <p class="text-white/50 text-sm font-light leading-relaxed">嚴選全球頂級食材，透過火候與香料的精準把控，創造出跨越國界、充滿實驗精神的現代餐酒料理。</p>
+                </div>
+
+                <!-- Card 3 -->
+                <div class="glass-card p-8 md:p-10 flex flex-col group hover-target transition-all duration-700 hover:bg-white/5 gs-stagger md:translate-y-24">
+                    <div class="w-full h-64 rounded-3xl overflow-hidden mb-8 relative">
+                        <img src="https://images.unsplash.com/photo-1574096079513-d8259312b78a?auto=format&fit=crop&w=800&q=80" alt="Atmosphere" class="w-full h-full object-cover transition-transform duration-1000 group-hover:scale-110 filter brightness-75">
+                    </div>
+                    <div class="flex items-center space-x-4 mb-4">
+                        <iconify-icon icon="lucide:sparkles" class="text-gold text-2xl"></iconify-icon>
+                        <h3 class="text-2xl font-serif">Atmosphere</h3>
+                    </div>
+                    <p class="text-white/50 text-sm font-light leading-relaxed">由獲獎設計團隊操刀，低光源、天鵝絨與金屬切割面構成專屬的靜謐空間，讓靈魂在此徹底釋放。</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Brands & Partners -->
+    <section class="py-24 border-y border-white/10 relative z-10 bg-[#020202]">
+        <div class="max-w-7xl mx-auto px-6 flex flex-col items-center">
+            <p class="text-xs tracking-[0.4em] uppercase text-white/30 mb-12">Curated With Global Partners</p>
+            <div class="flex flex-wrap justify-center gap-16 md:gap-32 text-white/30 hover-target">
+                <!-- Iconify Simple Icons 知名品牌 -->
+                <iconify-icon icon="simple-icons:michelin" class="text-5xl hover:text-gold transition-colors duration-500 cursor-pointer"></iconify-icon>
+                <iconify-icon icon="simple-icons:moet-et-chandon" class="text-5xl hover:text-gold transition-colors duration-500 cursor-pointer"></iconify-icon>
+                <iconify-icon icon="simple-icons:hennessy" class="text-5xl hover:text-gold transition-colors duration-500 cursor-pointer"></iconify-icon>
+                <iconify-icon icon="simple-icons:americanexpress" class="text-5xl hover:text-gold transition-colors duration-500 cursor-pointer"></iconify-icon>
+            </div>
+        </div>
+    </section>
+
+    <!-- Footer & CTA -->
+    <footer class="relative py-32 overflow-hidden px-6 md:px-12 z-10 bg-transparent flex flex-col items-center justify-center min-h-[80vh]">
+        <!-- 背景大字 -->
+        <h1 class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 text-[20vw] font-serif font-black text-white/[0.02] pointer-events-none select-none">AETHER</h1>
+        
+        <div class="relative z-10 text-center max-w-3xl flex flex-col items-center text-mask-wrap">
+            <span class="text-gold text-lg font-serif italic mb-6 gs-fade">03 / The Invitation</span>
+            <h2 class="text-5xl md:text-8xl font-serif leading-none mb-10 gs-fade">Step Into<br>The Night.</h2>
+            
+            <button class="magnetic group relative px-12 py-5 rounded-full bg-gold text-dark overflow-hidden hover-target gs-fade mt-8">
+                <span class="relative z-10 text-sm tracking-[0.2em] font-semibold uppercase transition-colors group-hover:text-gold">Reserve Your Table</span>
+                <div class="absolute inset-0 bg-dark border border-gold transform scale-y-0 origin-bottom transition-transform duration-500 ease-[cubic-bezier(0.19,1,0.22,1)] group-hover:scale-y-100"></div>
+            </button>
+        </div>
+
+        <div class="relative z-10 mt-32 w-full max-w-7xl flex flex-col md:flex-row justify-between items-center text-xs tracking-widest uppercase text-white/40 border-t border-white/10 pt-8 gs-fade">
+            <p>&copy; 2026 AETHER BISTRO. ALL RIGHTS RESERVED.</p>
+            <div class="flex gap-8 mt-4 md:mt-0">
+                <a href="#" class="hover:text-gold transition-colors hover-target">Instagram</a>
+                <a href="#" class="hover:text-gold transition-colors hover-target">Privacy</a>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Scripts (WebGL & Animations) -->
+    <script>
+        /* ---------------------------------------------------
+           1. WebGL Background (Three.js Fluid/Liquid Distortion)
+           --------------------------------------------------- */
+        const initWebGL = () => {
+            const container = document.getElementById('webgl-container');
+            const scene = new THREE.Scene();
+            const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.z = 2;
+
+            const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            container.appendChild(renderer.domElement);
+
+            // 自訂 Shader Material (Liquid Effect)
+            const vertexShader = `
+                varying vec2 vUv;
+                uniform float uTime;
+                void main() {
+                    vUv = uv;
+                    vec3 pos = position;
+                    // 加入柏林噪聲與正弦波製造流體波動
+                    pos.z += sin(pos.x * 5.0 + uTime) * 0.1;
+                    pos.z += cos(pos.y * 3.0 + uTime * 0.8) * 0.1;
+                    gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+                }
+            `;
+
+            const fragmentShader = `
+                varying vec2 vUv;
+                uniform float uTime;
+                void main() {
+                    // 深色基底，帶有些微金色流體反光感
+                    vec3 color1 = vec3(0.01, 0.01, 0.02); // Dark
+                    vec3 color2 = vec3(0.15, 0.1, 0.02);  // Dim Gold/Brown
+                    
+                    float mixValue = sin(vUv.x * 10.0 + uTime) * 0.5 + 0.5;
+                    mixValue *= cos(vUv.y * 8.0 - uTime * 0.5) * 0.5 + 0.5;
+                    
+                    vec3 finalColor = mix(color1, color2, mixValue * 0.6); // 降低強度保持背景暗度
+                    gl_FragColor = vec4(finalColor, 1.0);
+                }
+            `;
+
+            const geometry = new THREE.PlaneGeometry(5, 5, 64, 64);
+            const material = new THREE.ShaderMaterial({
+                vertexShader,
+                fragmentShader,
+                uniforms: {
+                    uTime: { value: 0.0 }
+                },
+                wireframe: false
+            });
+
+            const plane = new THREE.Mesh(geometry, material);
+            scene.add(plane);
+
+            const clock = new THREE.Clock();
+
+            const animate = () => {
+                requestAnimationFrame(animate);
+                material.uniforms.uTime.value = clock.getElapsedTime() * 0.5;
+                
+                // 依據滑鼠位置微調視角 (Parallax)
+                const targetX = (mouseX / window.innerWidth - 0.5) * 0.5;
+                const targetY = (mouseY / window.innerHeight - 0.5) * 0.5;
+                plane.rotation.y += (targetX - plane.rotation.y) * 0.05;
+                plane.rotation.x += (targetY - plane.rotation.x) * 0.05;
+
+                renderer.render(scene, camera);
+            };
+            animate();
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        };
+        initWebGL();
+
+        /* ---------------------------------------------------
+           2. Lenis Smooth Scrolling
+           --------------------------------------------------- */
+        const lenis = new Lenis({
+            duration: 1.5,
+            easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+            smooth: true
+        });
+
+        function raf(time) {
+            lenis.raf(time);
+            requestAnimationFrame(raf);
+        }
+        requestAnimationFrame(raf);
+
+        /* ---------------------------------------------------
+           3. Custom Cursor & Magnetic Interactions
+           --------------------------------------------------- */
+        const cursor = document.getElementById('cursor');
+        let mouseX = window.innerWidth / 2;
+        let mouseY = window.innerHeight / 2;
+        let cursorX = mouseX;
+        let cursorY = mouseY;
+
+        document.addEventListener('mousemove', (e) => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+        });
+
+        // 游標延遲跟隨
+        const renderCursor = () => {
+            cursorX += (mouseX - cursorX) * 0.15;
+            cursorY += (mouseY - cursorY) * 0.15;
+            cursor.style.transform = `translate(${cursorX}px, ${cursorY}px)`;
+            requestAnimationFrame(renderCursor);
+        };
+        renderCursor();
+
+        // Hover 狀態
+        document.querySelectorAll('.hover-target').forEach(el => {
+            el.addEventListener('mouseenter', () => cursor.classList.add('hovered'));
+            el.addEventListener('mouseleave', () => cursor.classList.remove('hovered'));
+        });
+
+        // Magnetic Button
+        document.querySelectorAll('.magnetic').forEach(btn => {
+            btn.addEventListener('mousemove', (e) => {
+                const rect = btn.getBoundingClientRect();
+                const x = e.clientX - rect.left - rect.width / 2;
+                const y = e.clientY - rect.top - rect.height / 2;
+                gsap.to(btn, { x: x * 0.3, y: y * 0.3, duration: 0.4, ease: "power2.out" });
+            });
+            btn.addEventListener('mouseleave', () => {
+                gsap.to(btn, { x: 0, y: 0, duration: 0.7, ease: "elastic.out(1, 0.3)" });
+            });
+        });
+
+        /* ---------------------------------------------------
+           4. GSAP Animations (4-Column Clip, Liquid Wipe, Parallax)
+           --------------------------------------------------- */
+        gsap.registerPlugin(ScrollTrigger);
+
+        // 整合 Lenis
+        lenis.on('scroll', ScrollTrigger.update);
+        gsap.ticker.add((time)=>{ lenis.raf(time * 1000) });
+        gsap.ticker.lagSmoothing(0, 0);
+
+        // 初始進場：4-Column Clip Down
+        const tl = gsap.timeline();
+        tl.to(".clip-col", {
+            clipPath: "polygon(0 0, 100% 0, 100% 100%, 0 100%)",
+            duration: 1.5,
+            stagger: 0.1,
+            ease: "power4.inOut",
+            delay: 0.2
+        })
+        .to(".hero-text", {
+            y: "0%",
+            duration: 1.2,
+            stagger: 0.1,
+            ease: "power3.out"
+        }, "-=0.8");
+
+        // Liquid Wipe Image Effect (Scroll)
+        gsap.utils.toArray('.gs-liquid-wipe').forEach(container => {
+            gsap.fromTo(container, 
+                { clipPath: "circle(0% at 50% 50%)" },
+                {
+                    clipPath: "circle(150% at 50% 50%)",
+                    duration: 2,
+                    ease: "power2.inOut",
+                    scrollTrigger: {
+                        trigger: container,
+                        start: "top 80%",
+                        end: "bottom 20%",
+                        toggleActions: "play none none reverse"
+                    }
+                }
+            );
+        });
+
+        // 圖片視差滾動
+        gsap.utils.toArray('.parallax-img').forEach(img => {
+            gsap.to(img, {
+                yPercent: 20,
+                ease: "none",
+                scrollTrigger: {
+                    trigger: img.parentElement,
+                    start: "top bottom",
+                    end: "bottom top",
+                    scrub: true
+                }
+            });
+        });
+
+        // 文字/區塊上浮淡入
+        gsap.utils.toArray('.gs-fade').forEach(el => {
+            gsap.fromTo(el,
+                { y: 50, opacity: 0 },
+                {
+                    y: 0, opacity: 1, duration: 1, ease: "power3.out",
+                    scrollTrigger: { trigger: el, start: "top 85%" }
+                }
+            );
+        });
+
+        // 卡片交錯進場
+        ScrollTrigger.batch(".gs-stagger", {
+            start: "top 85%",
+            onEnter: batch => gsap.fromTo(batch, 
+                { y: 80, opacity: 0 },
+                { y: 0, opacity: 1, duration: 1.2, stagger: 0.2, ease: "power4.out" }
+            )
+        });
+    </script>
+</body>
+</html>
